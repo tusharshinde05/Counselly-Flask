@@ -3,7 +3,6 @@ import os
 import sys
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
-# Add project root to path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
 from models.llm import get_chatgroq_model
@@ -11,26 +10,19 @@ from utils.search import web_search
 from models.embeddings import embed_and_retrieve
 from models.ipc_embeddings import load_ipc_dataset, retrieve_ipc, retrieve_legal
 
-
-# ----------------------------
-# Chat Logic with RAG + IPC + Legal (web search fallback)
-# ----------------------------
 def get_chat_response(chat_model, user_query, system_prompt):
     try:
         rag_context, ipc_context = "", ""
 
-        # Step 1: Retrieve from local documents (RAG)
         if user_query.strip():
             rag_context = embed_and_retrieve(user_query)
 
-        # Step 2: Retrieve from IPC / Legal datasets
         if user_query.strip():
             ipc_context = retrieve_ipc(user_query)
             legal_context = retrieve_legal(user_query)  # fine-tuned legal embeddings
             if legal_context:
                 ipc_context += f"\n⚖️ Legal Dataset:\n{legal_context}"
 
-        # Step 3: Build full prompt with only RAG + IPC + Legal
         full_context = ""
         if rag_context:
             full_context += f"\n📂 Document Context:\n{rag_context}"
@@ -39,14 +31,12 @@ def get_chat_response(chat_model, user_query, system_prompt):
 
         full_prompt = f"{system_prompt}\n\nContext:\n{full_context}" if full_context else system_prompt
 
-        # Step 4: First response attempt (Groq + context) – NO past chat history
         response = chat_model.invoke([
             SystemMessage(content=full_prompt),
             HumanMessage(content=user_query)
         ])
         response_text = response.content.strip()
 
-        # Step 5: Web search fallback ONLY if model fails
         if not response_text or response_text.lower() in ["i don't know", "not sure", "unknown"]:
             search_results = web_search(user_query)
             search_context = "\n".join(search_results)
@@ -62,10 +52,6 @@ def get_chat_response(chat_model, user_query, system_prompt):
     except Exception as e:
         return f"Error getting response: {str(e)}"
 
-
-# ----------------------------
-# Pages
-# ----------------------------
 def instructions_page():
     st.title("The Chatbot Blueprint")
     st.markdown("""
@@ -77,12 +63,10 @@ def instructions_page():
 
 def chat_page():
     st.markdown("<h1>🤖 Counselly</h1>", unsafe_allow_html=True)
-    # Subtitle in smaller font
     st.markdown("<h4 style='color: gray;'>Legal++</h4>", unsafe_allow_html=True)
 
     st.caption(f"📝 Response Mode: {st.session_state.response_mode}")
 
-    # Build system prompt
     if st.session_state.response_mode == "Concise":
         system_prompt = "You are a helpful assistant. Keep answers short and summarized."
     else:
@@ -91,19 +75,16 @@ def chat_page():
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
-    # Load IPC dataset once
     if "ipc_loaded" not in st.session_state:
         load_ipc_dataset("data/ipc_sections.csv")
         st.session_state.ipc_loaded = True
 
     chat_model = get_chatgroq_model()
 
-    # Display chat history (for user only)
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    # Chat input
     if prompt := st.chat_input("Type your message here..."):
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
@@ -116,10 +97,6 @@ def chat_page():
 
         st.session_state.messages.append({"role": "assistant", "content": response})
 
-
-# ----------------------------
-# Streamlit Main
-# ----------------------------
 def main():
     st.set_page_config(
         page_title="LangChain ChatBot",
@@ -128,7 +105,6 @@ def main():
         initial_sidebar_state="expanded"
     )
 
-    # Sidebar navigation
     with st.sidebar:
         st.title("Navigation")
         page = st.radio("Go to:", ["Chat", "Instructions"], index=0)
@@ -160,7 +136,6 @@ def main():
                 st.session_state.messages = []
                 st.rerun()
 
-    # Page routing
     if page == "Instructions":
         instructions_page()
     else:
