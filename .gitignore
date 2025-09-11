@@ -1,26 +1,13 @@
-# Python
 _pycache_/
 *.pyc
 *.pyo
-
-# Environments
 .env
 .venv/
 venv/
 env/
-
-# IDE/Editor
 .vscode/
 .idea/
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Data (ignore if private/large)
-data/*.csv
-data/*.pdf
-
-# Other
 config/keys.py
 .ipynb_checkpoints/
