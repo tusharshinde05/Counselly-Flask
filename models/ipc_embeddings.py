@@ -6,26 +6,16 @@ from docx import Document
 from sklearn.metrics.pairwise import cosine_similarity
 from sentence_transformers import SentenceTransformer
 
-# ----------------------------
-# Models
-# ----------------------------
-
-# Hugging Face path to your fine-tuned Legal-BERT
 HF_MODEL_PATH = "Tushar0505/fine-tuned-legal-bert"
 
-# Load fine-tuned Legal-BERT directly from Hugging Face
 try:
     legal_embedding_model = SentenceTransformer(HF_MODEL_PATH)
 except Exception as e:
     print(f"Failed to load fine-tuned model from Hugging Face ({HF_MODEL_PATH}), falling back to pre-trained Legal-BERT. Error: {e}")
     legal_embedding_model = SentenceTransformer("nlpaueb/legal-bert-base-uncased")
 
-# Pre-trained embedding model for RAG documents
 rag_embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 
-# ----------------------------
-# IPC Dataset embeddings
-# ----------------------------
 ipc_sections = []
 ipc_embeddings = None
 
@@ -36,9 +26,6 @@ def load_ipc_dataset(csv_path="data/ipc_sections.csv"):
     if ipc_sections:
         ipc_embeddings = legal_embedding_model.encode(ipc_sections, convert_to_tensor=True)
 
-# ----------------------------
-# Utility: Chunk text
-# ----------------------------
 def chunk_text(text, chunk_size=500, overlap=50):
     chunks = []
     start = 0
@@ -48,9 +35,6 @@ def chunk_text(text, chunk_size=500, overlap=50):
         start += chunk_size - overlap
     return chunks
 
-# ----------------------------
-# Utility: Process file
-# ----------------------------
 def process_file(file):
     text = ""
     if isinstance(file, str):
@@ -72,7 +56,6 @@ def process_file(file):
             df = pd.read_csv(file)
             text = df.astype(str).agg(" ".join, axis=1).to_string()
     else:
-        # File-like object (uploaded via Streamlit)
         if file.name.endswith(".pdf"):
             with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
                 tmp_file.write(file.read())
@@ -94,9 +77,6 @@ def process_file(file):
             text = df.astype(str).agg(" ".join, axis=1).to_string()
     return text
 
-# ----------------------------
-# RAG Documents
-# ----------------------------
 documents = []
 doc_embeddings = None
 
@@ -111,9 +91,6 @@ def add_documents(uploaded_files):
         doc_embeddings = rag_embedding_model.encode(documents, convert_to_tensor=True)
 
 def embed_and_retrieve(query, top_k=3):
-    """
-    Retrieve relevant chunks from uploaded documents using RAG embeddings.
-    """
     global documents, doc_embeddings
     if not documents or doc_embeddings is None:
         return ""
@@ -122,13 +99,7 @@ def embed_and_retrieve(query, top_k=3):
     top_indices = similarities.argsort()[-top_k:][::-1]
     return "\n".join([documents[i] for i in top_indices])
 
-# ----------------------------
-# IPC Retrieval
-# ----------------------------
 def retrieve_ipc(query, top_k=3):
-    """
-    Retrieve relevant IPC sections from the dataset.
-    """
     global ipc_sections, ipc_embeddings
     if not ipc_sections or ipc_embeddings is None:
         return ""
@@ -137,13 +108,7 @@ def retrieve_ipc(query, top_k=3):
     top_indices = similarities.argsort()[-top_k:][::-1]
     return "\n".join([ipc_sections[i] for i in top_indices])
 
-# ----------------------------
-# Legal dataset retrieval
-# ----------------------------
 def retrieve_legal(query, top_k=3, legal_texts=None, legal_embeddings=None):
-    """
-    Retrieve top-k results from multi-format legal datasets.
-    """
     if not legal_texts or not legal_embeddings:
         return ""
     query_embedding = legal_embedding_model.encode([query], convert_to_tensor=True)
