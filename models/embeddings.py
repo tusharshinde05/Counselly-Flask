@@ -5,21 +5,12 @@ import pandas as pd
 from sklearn.metrics.pairwise import cosine_similarity
 from sentence_transformers import SentenceTransformer
 
-# Load embedding model once
 embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 
-# Global storage for knowledge base
 documents = []
 doc_embeddings = None
 
-
-# ----------------------------
-# Chunking utility
-# ----------------------------
 def chunk_text(text, chunk_size=500, overlap=50):
-    """
-    Split text into overlapping chunks for better retrieval.
-    """
     chunks = []
     start = 0
     while start < len(text):
@@ -28,14 +19,7 @@ def chunk_text(text, chunk_size=500, overlap=50):
         start += chunk_size - overlap
     return chunks
 
-
-# ----------------------------
-# Document Processing
-# ----------------------------
 def process_file(file):
-    """
-    Extract text from uploaded file (PDF, TXT, CSV).
-    """
     text = ""
     if file.name.endswith(".pdf"):
         with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
@@ -55,14 +39,7 @@ def process_file(file):
 
     return text
 
-
-# ----------------------------
-# Add Documents to Knowledge Base
-# ----------------------------
 def add_documents(uploaded_files):
-    """
-    Add uploaded files to knowledge base and update embeddings.
-    """
     global documents, doc_embeddings
 
     for file in uploaded_files:
@@ -74,14 +51,7 @@ def add_documents(uploaded_files):
     if documents:
         doc_embeddings = embedding_model.encode(documents, convert_to_tensor=True)
 
-
-# ----------------------------
-# Retrieve Context for Query
-# ----------------------------
 def embed_and_retrieve(query, top_k=3):
-    """
-    Retrieve most relevant chunks for a query using cosine similarity.
-    """
     global documents, doc_embeddings
     if not documents or doc_embeddings is None:
         return ""  # no documents in memory
