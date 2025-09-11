@@ -1,0 +1,15 @@
+streamlit
+langchain-openai
+langchain-groq
+langchain-google-genai
+langchain-core
+python-dotenv
+PyPDF2
+scikit-learn
+sentence-transformers
+transformers[torch]
+accelerate>=0.26.0
+torch 
+python-docx
+pandas
+openpyxl

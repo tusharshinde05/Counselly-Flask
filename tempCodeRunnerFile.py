@@ -1,0 +1,1 @@
+ model = SentenceTransformer("nlpaueb/legal-bert-base-uncased")
