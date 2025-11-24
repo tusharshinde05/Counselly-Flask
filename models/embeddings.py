@@ -1,64 +1,95 @@
 import os
-import tempfile
 from PyPDF2 import PdfReader
-import pandas as pd
-from sklearn.metrics.pairwise import cosine_similarity
+from docx import Document
 from sentence_transformers import SentenceTransformer
+from annoy import AnnoyIndex
 
+# Load embedding model once
 embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+VECTOR_SIZE = embedding_model.get_sentence_embedding_dimension()
 
-documents = []
-doc_embeddings = None
+# Per-session in-memory store
+# { session_id: {"documents": [chunk1, ...], "index": AnnoyIndex or None} }
+SESSION_DATA = {}
 
-def chunk_text(text, chunk_size=500, overlap=50):
+
+def clear_session_store(session_id: str):
+    """Remove all RAG data for a given session."""
+    SESSION_DATA.pop(session_id, None)
+
+
+def _get_store(session_id: str):
+    if session_id not in SESSION_DATA:
+        SESSION_DATA[session_id] = {"documents": [], "index": None}
+    return SESSION_DATA[session_id]
+
+
+def _extract_pdf(path: str) -> str:
+    text = ""
+    reader = PdfReader(path)
+    for page in reader.pages:
+        extracted = page.extract_text() or ""
+        text += extracted
+    return text
+
+
+def _extract_docx(path: str) -> str:
+    doc = Document(path)
+    return "\n".join(p.text for p in doc.paragraphs)
+
+
+def _chunk(text: str, size: int = 500, overlap: int = 50):
     chunks = []
     start = 0
     while start < len(text):
-        end = min(start + chunk_size, len(text))
+        end = min(start + size, len(text))
         chunks.append(text[start:end])
-        start += chunk_size - overlap
+        start += size - overlap
     return chunks
 
-def process_file(file):
-    text = ""
-    if file.name.endswith(".pdf"):
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
-            tmp_file.write(file.read())
-            tmp_file_path = tmp_file.name
-        reader = PdfReader(tmp_file_path)
-        for page in reader.pages:
-            text += page.extract_text() or ""
-        os.remove(tmp_file_path)
 
-    elif file.name.endswith(".txt"):
-        text = file.read().decode("utf-8")
+def process_document(session_id: str, file_path: str):
+    """Reset and rebuild the doc index for this session from the given file."""
+    # ALWAYS start fresh for this session
+    SESSION_DATA[session_id] = {"documents": [], "index": None}
+    store = SESSION_DATA[session_id]
 
-    elif file.name.endswith(".csv"):
-        df = pd.read_csv(file)
-        text = df.to_string()
+    if file_path.endswith(".pdf"):
+        raw_text = _extract_pdf(file_path)
+    elif file_path.endswith(".docx"):
+        raw_text = _extract_docx(file_path)
+    else:
+        print(f"[RAG] Unsupported file type: {file_path}")
+        return
 
-    return text
+    raw_text = raw_text.strip()
+    if not raw_text:
+        print("[RAG] Uploaded file has no extractable text.")
+        return
 
-def add_documents(uploaded_files):
-    global documents, doc_embeddings
+    documents = _chunk(raw_text)
+    embeddings = embedding_model.encode(documents).astype("float32")
 
-    for file in uploaded_files:
-        raw_text = process_file(file)
-        if raw_text.strip():
-            chunks = chunk_text(raw_text)
-            documents.extend(chunks)
+    index = AnnoyIndex(VECTOR_SIZE, "angular")
+    for i, emb in enumerate(embeddings):
+        index.add_item(i, emb.tolist())
+    index.build(10)  # speed/accuracy trade-off
 
-    if documents:
-        doc_embeddings = embedding_model.encode(documents, convert_to_tensor=True)
+    store["documents"] = documents
+    store["index"] = index
 
-def embed_and_retrieve(query, top_k=3):
-    global documents, doc_embeddings
-    if not documents or doc_embeddings is None:
-        return ""  # no documents in memory
+    print(f"[RAG] Session {session_id}: indexed {len(documents)} chunks.")
 
-    query_embedding = embedding_model.encode([query], convert_to_tensor=True)
-    similarities = cosine_similarity(query_embedding, doc_embeddings)[0]
-    top_indices = similarities.argsort()[-top_k:][::-1]
-    retrieved_chunks = [documents[i] for i in top_indices]
 
-    return "\n".join(retrieved_chunks)
+def retrieve(session_id: str, query: str, top_k: int = 3) -> str:
+    store = _get_store(session_id)
+
+    if not store["documents"] or store["index"] is None:
+        return ""  # no docs for this session
+
+    query_embed = embedding_model.encode([query])[0].tolist()
+
+    idxs = store["index"].get_nns_by_vector(query_embed, top_k)
+    chunks = [store["documents"][i] for i in idxs]
+
+    return "\n".join(chunks)

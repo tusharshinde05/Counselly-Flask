@@ -1,117 +1,47 @@
-import os
-import tempfile
 import pandas as pd
-from PyPDF2 import PdfReader
-from docx import Document
-from sklearn.metrics.pairwise import cosine_similarity
-from sentence_transformers import SentenceTransformer
+import numpy as np
+from annoy import AnnoyIndex
 
-HF_MODEL_PATH = "Tushar0505/fine-tuned-legal-bert"
-
-try:
-    legal_embedding_model = SentenceTransformer(HF_MODEL_PATH)
-except Exception as e:
-    print(f"Failed to load fine-tuned model from Hugging Face ({HF_MODEL_PATH}), falling back to pre-trained Legal-BERT. Error: {e}")
-    legal_embedding_model = SentenceTransformer("nlpaueb/legal-bert-base-uncased")
-
-rag_embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+from models.embeddings import embedding_model  # use MiniLM model
 
 ipc_sections = []
-ipc_embeddings = None
+ipc_index = None
+VECTOR_SIZE = 384  # all-MiniLM-L6-v2 embedding size
+
 
 def load_ipc_dataset(csv_path="data/ipc_sections.csv"):
-    global ipc_sections, ipc_embeddings
+    global ipc_sections, ipc_index
+
     df = pd.read_csv(csv_path)
-    ipc_sections = df.apply(lambda row: f"Section {row['Section']}: {row['Description']}", axis=1).tolist()
-    if ipc_sections:
-        ipc_embeddings = legal_embedding_model.encode(ipc_sections, convert_to_tensor=True)
 
-def chunk_text(text, chunk_size=500, overlap=50):
-    chunks = []
-    start = 0
-    while start < len(text):
-        end = min(start + chunk_size, len(text))
-        chunks.append(text[start:end])
-        start += chunk_size - overlap
-    return chunks
+    ipc_sections = df.apply(
+        lambda row: f"Section {row['Section']}: {row['Description']}",
+        axis=1
+    ).tolist()
 
-def process_file(file):
-    text = ""
-    if isinstance(file, str):
-        # File path
-        if file.endswith(".pdf"):
-            reader = PdfReader(file)
-            for page in reader.pages:
-                text += page.extract_text() or ""
-        elif file.endswith(".txt"):
-            with open(file, "r", encoding="utf-8") as f:
-                text = f.read()
-        elif file.endswith(".docx"):
-            doc = Document(file)
-            text = "\n".join([p.text for p in doc.paragraphs])
-        elif file.endswith(".xlsx"):
-            df = pd.read_excel(file)
-            text = df.astype(str).agg(" ".join, axis=1).to_string()
-        elif file.endswith(".csv"):
-            df = pd.read_csv(file)
-            text = df.astype(str).agg(" ".join, axis=1).to_string()
-    else:
-        if file.name.endswith(".pdf"):
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
-                tmp_file.write(file.read())
-                tmp_file_path = tmp_file.name
-            reader = PdfReader(tmp_file_path)
-            for page in reader.pages:
-                text += page.extract_text() or ""
-            os.remove(tmp_file_path)
-        elif file.name.endswith(".txt"):
-            text = file.read().decode("utf-8")
-        elif file.name.endswith(".docx"):
-            doc = Document(file)
-            text = "\n".join([p.text for p in doc.paragraphs])
-        elif file.name.endswith(".xlsx"):
-            df = pd.read_excel(file)
-            text = df.astype(str).agg(" ".join, axis=1).to_string()
-        elif file.name.endswith(".csv"):
-            df = pd.read_csv(file)
-            text = df.astype(str).agg(" ".join, axis=1).to_string()
-    return text
+    print(f"[IPC] Loading IPC dataset with {len(ipc_sections)} records...")
 
-documents = []
-doc_embeddings = None
+    embeddings = embedding_model.encode(ipc_sections).astype("float32")
 
-def add_documents(uploaded_files):
-    global documents, doc_embeddings
-    for file in uploaded_files:
-        raw_text = process_file(file)
-        if raw_text.strip():
-            chunks = chunk_text(raw_text)
-            documents.extend(chunks)
-    if documents:
-        doc_embeddings = rag_embedding_model.encode(documents, convert_to_tensor=True)
+    index = AnnoyIndex(VECTOR_SIZE, "angular")
 
-def embed_and_retrieve(query, top_k=3):
-    global documents, doc_embeddings
-    if not documents or doc_embeddings is None:
-        return ""
-    query_embedding = rag_embedding_model.encode([query], convert_to_tensor=True)
-    similarities = cosine_similarity(query_embedding, doc_embeddings)[0]
-    top_indices = similarities.argsort()[-top_k:][::-1]
-    return "\n".join([documents[i] for i in top_indices])
+    for i, emb in enumerate(embeddings):
+        index.add_item(i, emb.tolist())
+
+    index.build(10)  # trees = speed/accuracy tradeoff
+
+    ipc_index = index
+    print("[IPC] Annoy index built successfully")
+
 
 def retrieve_ipc(query, top_k=3):
-    global ipc_sections, ipc_embeddings
-    if not ipc_sections or ipc_embeddings is None:
-        return ""
-    query_embedding = legal_embedding_model.encode([query], convert_to_tensor=True)
-    similarities = cosine_similarity(query_embedding, ipc_embeddings)[0]
-    top_indices = similarities.argsort()[-top_k:][::-1]
-    return "\n".join([ipc_sections[i] for i in top_indices])
+    global ipc_index, ipc_sections
 
-def retrieve_legal(query, top_k=3, legal_texts=None, legal_embeddings=None):
-    if not legal_texts or not legal_embeddings:
+    if ipc_index is None:
         return ""
-    query_embedding = legal_embedding_model.encode([query], convert_to_tensor=True)
-    similarities = cosine_similarity(query_embedding, legal_embeddings)[0]
-    top_indices = similarities.argsort()[-top_k:][::-1]
-    return "\n".join([legal_texts[i] for i in top_indices])
+
+    query_embed = embedding_model.encode([query])[0].tolist()
+
+    nearest = ipc_index.get_nns_by_vector(query_embed, top_k)
+
+    return "\n".join(ipc_sections[i] for i in nearest)

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>CHATBOT COUNSELLEY</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+
+  <body>
+    <!-- MAIN PAGE WRAPPER -->
+    <div class="page-container">
+      <!-- LEFT SIDEBAR -->
+      <div class="sidebar">
+        <h3>Response Type</h3>
+
+        <div class="radio-group">
+          <label
+            ><input type="radio" name="responseType" id="concise" />
+            Concise</label
+          >
+          <label
+            ><input type="radio" name="responseType" id="detailed" />
+            Detailed</label
+          >
+        </div>
+
+        <button
+          id="clearChatBtn"
+          onclick="buttonFlick('clearChatBtn'); clearChat()"
+        >
+          Clear Chat
+        </button>
+      </div>
+
+      <!-- RIGHT CHAT AREA -->
+      <div class="main-chat">
+        <h2>⚖️Counselly</h2>
+        <h3 class="indent">Legal++</h3>
+
+        <!-- File upload section -->
+        <div class="upload-container">
+          <input type="file" id="fileInput" accept=".pdf,.docx" />
+          <button
+            id="uploadBtn"
+            onclick="buttonFlick('uploadBtn'); uploadFile()"
+          >
+            Upload Document
+          </button>
+        </div>
+
+        <!-- Chat messages container -->
+        <div id="chat-box" class="chat-box"></div>
+
+        <!-- Input field -->
+        <div class="input-container">
+          <input
+            id="userInput"
+            type="text"
+            placeholder="Ask a legal question..."
+          />
+          <button id="sendBtn" onclick="buttonFlick('sendBtn'); sendMessage()">
+            Send
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- JAVASCRIPT SECTION -->
+    <script>
+      async function sendMessage() {
+        const inputField = document.getElementById("userInput");
+        const message = inputField.value;
+        if (!message) return;
+
+        appendMessage("user", message);
+        inputField.value = "";
+
+        const response = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: message }),
+        });
+
+        const data = await response.json();
+        appendMessage("bot", data.response || data.error || "Error");
+      }
+
+      function appendMessage(sender, text) {
+        const chatBox = document.getElementById("chat-box");
+        const msgDiv = document.createElement("div");
+        msgDiv.className = sender === "user" ? "user-message" : "bot-message";
+        msgDiv.innerText = text;
+        chatBox.appendChild(msgDiv);
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+
+      async function uploadFile() {
+        const fileInput = document.getElementById("fileInput");
+        const file = fileInput.files[0];
+        if (!file) {
+          alert("Please select a PDF or DOCX first.");
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const response = await fetch("/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await response.json();
+        alert(data.message);
+      }
+
+      function buttonFlick(id) {
+        const btn = document.getElementById(id);
+        btn.classList.add("button-flick");
+        setTimeout(() => btn.classList.remove("button-flick"), 200);
+      }
+
+      function clearChat() {
+        document.getElementById("chat-box").innerHTML = "";
+      }
+    </script>
+  </body>
+</html>
