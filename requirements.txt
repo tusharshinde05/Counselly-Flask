@@ -2,7 +2,6 @@ flask
 gunicorn
 requests
 python-dotenv
-beautifulsoup4
 
 langchain
 langchain-community
@@ -15,7 +14,6 @@ sentence-transformers
 tiktoken
 numpy
 pandas
-scikit-learn
 
 annoy
 PyPDF2
